@@ -455,16 +455,25 @@ window.initGRPCForm = function(services, svcDescs, mtdDescs, invokeURI, metadata
                 // this change is fixing a duplicate key issue by changing
                 // the other key, instead of the key that generated original
                 // error...)
+                // Keys read from JSON are strings, while keys entered in the
+                // form may be numbers, so compare them as strings (as they
+                // are in the request object).
                 for (var i = 0; i < this.childKeys.length; i++) {
-                    if (i !== index && this.childKeys[i] === newKey) {
+                    if (i !== index && !isUnset(this.childKeys[i]) && String(this.childKeys[i]) === String(newKey)) {
                         throw new Error('key "' + newKey + '" is a duplicate');
                     }
                 }
 
-                var entryVal = this.asArray.children[index]['value'].value;
-                this.parent.onAdd(this, [newKey], entryVal);
-                if (!isUnset(key)) {
-                    this.parent.onDelete(this, [key]);
+                // Leaving a key field re-commits its value even when it did
+                // not change. Adding the entry under the new key and then
+                // deleting the old one would then delete the entry, so only
+                // move the entry when the key is new or actually differs.
+                if (isUnset(key) || String(key) !== String(newKey)) {
+                    var entryVal = this.asArray.children[index]['value'].value;
+                    this.parent.onAdd(this, [newKey], entryVal);
+                    if (!isUnset(key)) {
+                        this.parent.onDelete(this, [key]);
+                    }
                 }
                 this.childKeys[index] = newKey;
                 return;
@@ -1136,6 +1145,9 @@ window.initGRPCForm = function(services, svcDescs, mtdDescs, invokeURI, metadata
             value = fld.defaultVal;
             disabled = true;
         } else {
+            if (isNumberString(value)) {
+                value = + value;
+            }
             if (typeof value !== 'number') {
                 throw typeError(fld.type, value, "number");
             }
@@ -1185,6 +1197,13 @@ window.initGRPCForm = function(services, svcDescs, mtdDescs, invokeURI, metadata
         // way outside the range of 32 or even 64 bit int). We do a range
         // check elsewhere (e.g. to verify if it's in range of 32-bits).
         return (num % 1) === 0;
+    }
+
+    // Reports whether the given value is a string holding a JSON number. The
+    // proto JSON format accepts numbers in quotes (and map keys are always
+    // strings in JSON), so number inputs accept these as well as numbers.
+    function isNumberString(value) {
+        return typeof value === 'string' && /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(value);
     }
 
     function addStringIntToForm(container, parent, value, fld, min, max) {
@@ -1299,6 +1318,8 @@ window.initGRPCForm = function(services, svcDescs, mtdDescs, invokeURI, metadata
         if (isUnset(value)) {
             value = fld.defaultVal;
             disabled = true;
+        } else if (isNumberString(value)) {
+            value = + value;
         } else if (typeof value !== 'number') {
             switch (value) {
                 case "Infinity":
